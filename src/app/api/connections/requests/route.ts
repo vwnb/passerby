@@ -4,7 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 
 const schema = z.object({
-  entryId: z.string().uuid(),
+  entryId: z.string().uuid().optional(),
   recipientHandle: z.string().trim().min(3).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
 });
 
@@ -36,9 +36,37 @@ export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   const parsed = schema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Choose an entry and enter the exact calling-card phrase." }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "Choose a person and use their calling-card phrase." }, { status: 400 });
 
   const { entryId, recipientHandle } = parsed.data;
+  if (!entryId) {
+    const targets = await sql`
+      SELECT target.user_id AS "recipientId"
+      FROM calling_cards target
+      JOIN calling_cards sender ON sender.user_id = ${user.id}
+      WHERE target.handle = ${recipientHandle}
+        AND target.user_id <> ${user.id}
+        AND target.discoverable = TRUE
+      LIMIT 1
+    `;
+    if (!targets.length) {
+      return NextResponse.json({ error: "No discoverable calling card was found, or you need to save your own calling card first." }, { status: 404 });
+    }
+    try {
+      const created = await sql`
+        INSERT INTO connection_requests (entry_id, sender_id, recipient_id, status, expires_at)
+        VALUES (NULL, ${user.id}, ${targets[0].recipientId}, 'pending', NOW() + INTERVAL '14 days')
+        RETURNING id, expires_at AS "expiresAt"
+      `;
+      return NextResponse.json({ request: created[0] }, { status: 201 });
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "23505") {
+        return NextResponse.json({ error: "A connection request is already pending for this person." }, { status: 409 });
+      }
+      throw error;
+    }
+  }
+
   const rows = await sql`
     SELECT e.id, e.claimed_user_id AS "claimedUserId", target.user_id AS "recipientId"
     FROM directory_entries e
