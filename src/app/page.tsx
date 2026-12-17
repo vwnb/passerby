@@ -1,10 +1,11 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 
 type Person = { id: string; displayName: string; descriptors: string; context: string; mutuallyRecognized: boolean; recognizedAt?: string | null };
 type Match = { id: string; displayName: string; descriptors: string; score: number; matchedTerms: string[] };
 type CallingCard = { handle: string; displayName: string; descriptors: string; context: string };
+type ConnectionRequest = { id: string; entryId: string; status: string; createdAt: string; senderHandle?: string; senderName?: string; senderDescriptors?: string; senderContext?: string; recipientHandle?: string; recipientName?: string };
 
 const identityPhrases = [
   "remember-me-again",
@@ -72,9 +73,12 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [mode, setMode] = useState<"login" | "register">("register");
-  const [activeInvite, setActiveInvite] = useState<{ personId: string; code: string; expiresAt: string } | null>(null);
-  const [claimCode, setClaimCode] = useState("");
-  const [claimMessage, setClaimMessage] = useState("");
+  const [incomingRequests, setIncomingRequests] = useState<ConnectionRequest[]>([]);
+  const [outgoingRequests, setOutgoingRequests] = useState<ConnectionRequest[]>([]);
+  const [hasNewCorrespondence, setHasNewCorrespondence] = useState(false);
+  const requestSnapshot = useRef<string | null>(null);
+  const [requestPersonId, setRequestPersonId] = useState("");
+  const [recipientHandle, setRecipientHandle] = useState("");
 
   async function api(url: string, options?: RequestInit) {
     const response = await fetch(url, { ...options, headers: { "Content-Type": "application/json", ...options?.headers } });
@@ -83,9 +87,20 @@ export default function Home() {
     return data;
   }
 
+  async function loadConnectionRequests() {
+    try {
+      const data = await api("/api/connections/requests");
+      requestSnapshot.current = JSON.stringify({ incoming: data.incoming.map((item: ConnectionRequest) => [item.id, item.status]), outgoing: data.outgoing.map((item: ConnectionRequest) => [item.id, item.status]) });
+      setIncomingRequests(data.incoming);
+      setOutgoingRequests(data.outgoing);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load connection requests.");
+    }
+  }
+
   async function refresh() {
     try {
-      const data = await api("/api/people");
+      const [data] = await Promise.all([api("/api/people"), loadConnectionRequests()]);
       setPeople(data.people);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load directory.");
@@ -124,9 +139,64 @@ export default function Home() {
         setPeople(data.people);
         setUser({ email: "signed-in" });
         await loadCallingCard();
+        await loadConnectionRequests();
       }
     }).catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    let inFlight = false;
+
+    async function pollConnectionRequests() {
+      if (!active || document.visibilityState !== "visible" || inFlight) return;
+      inFlight = true;
+      try {
+        const data = await api("/api/connections/requests");
+        if (!active) return;
+        const previous = requestSnapshot.current;
+        const next = JSON.stringify({
+          incoming: data.incoming.map((item: ConnectionRequest) => [item.id, item.status]),
+          outgoing: data.outgoing.map((item: ConnectionRequest) => [item.id, item.status]),
+        });
+
+        if (previous !== null && previous !== next) {
+          const knownPending = new Set(
+            (JSON.parse(previous).incoming as [string, string][])
+              .filter(([, status]) => status === "pending")
+              .map(([id]) => id),
+          );
+          if (data.incoming.some((item: ConnectionRequest) => item.status === "pending" && !knownPending.has(item.id))) {
+            setHasNewCorrespondence(true);
+          }
+        }
+
+        if (previous !== next) {
+          requestSnapshot.current = next;
+          setIncomingRequests(data.incoming);
+          setOutgoingRequests(data.outgoing);
+        }
+      } catch {
+        // A transient polling failure should not interrupt the correspondence UI.
+      } finally {
+        inFlight = false;
+      }
+    }
+
+    void pollConnectionRequests();
+    const interval = window.setInterval(pollConnectionRequests, 3000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") void pollConnectionRequests();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [user]);
 
   async function authenticate(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError("");
@@ -163,23 +233,22 @@ export default function Home() {
     finally { setBusy(false); }
   }
 
-  async function invitePerson(id: string) {
-    setBusy(true); setError(""); setActiveInvite(null);
+  async function sendConnectionRequest(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError("");
     try {
-      const data = await api(`/api/people/${id}/invite`, { method: "POST" });
-      setActiveInvite({ personId: id, code: data.code, expiresAt: data.expiresAt });
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not create invitation."); }
+      await api("/api/connections/requests", { method: "POST", body: JSON.stringify({ entryId: requestPersonId, recipientHandle }) });
+      setRecipientHandle("");
+      await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not send connection request."); }
     finally { setBusy(false); }
   }
 
-  async function claimInvitation(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError(""); setClaimMessage("");
+  async function respondToRequest(id: string, action: "accept" | "decline") {
+    setBusy(true); setError("");
     try {
-      const data = await api("/api/claims", { method: "POST", body: JSON.stringify({ code: claimCode }) });
-      setClaimCode("");
-      setClaimMessage(data.message);
+      await api(`/api/connections/requests/${id}`, { method: "POST", body: JSON.stringify({ action }) });
       await refresh();
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not claim invitation."); }
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not respond to connection request."); }
     finally { setBusy(false); }
   }
 
@@ -195,9 +264,12 @@ export default function Home() {
     setPeople([]);
     setMatches(null);
     clearCallingCardDraft();
-    setActiveInvite(null);
-    setClaimCode("");
-    setClaimMessage("");
+    setIncomingRequests([]);
+    setOutgoingRequests([]);
+    requestSnapshot.current = null;
+    setHasNewCorrespondence(false);
+    setRequestPersonId("");
+    setRecipientHandle("");
     setRequest("");
   }
 
@@ -223,15 +295,18 @@ export default function Home() {
       <div className="columns"><section className="panel"><p className="eyebrow">01 / MAKE AN ENTRY</p><h2>Someone worth keeping in touch with.</h2><p className="subtle">An entry records that you already have a legitimate line of communication with this person. It does not verify identity, grant consent, or confer authority.</p><form onSubmit={addPerson} className="stack"><label>Name as you know them<input required maxLength={120} value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="A familiar name or introduction"/></label><label>How they may be found<input required maxLength={1000} value={descriptors} onChange={e => setDescriptors(e.target.value)} placeholder="Work, organisation, interests, or other useful details"/></label><label>A note for your own reference <span className="optional">OPTIONAL</span><textarea maxLength={1000} value={context} onChange={e => setContext(e.target.value)} placeholder="Anything that may help distinguish them"/></label><label className="check"><input type="checkbox" checked={asserted} onChange={e => setAsserted(e.target.checked)}/> I have a legitimate communication relationship with this person.</label><button className="primary" disabled={busy || !asserted}>Enter in the address book</button></form></section>
       <section className="panel"><p className="eyebrow">02 / FIND AN INTRODUCTION</p><h2>Who are you hoping to reach?</h2><p className="subtle">Tell us who you have in mind. This searches only your own address book using local keyword matching. It does not search for your own calling card or discover people outside your book.</p><form onSubmit={findPerson} className="stack"><label>Who are you hoping to find?<textarea required minLength={3} maxLength={2000} value={request} onChange={e => setRequest(e.target.value)} placeholder="Someone working on industrial robot safety, ideally with experience in…"/></label><button className="secondary" disabled={busy}>Look through the book <span>↗</span></button></form>{matches && <div className="results"><p className="eyebrow">POSSIBLE CONNECTIONS · LOCAL KEYWORD MATCHING</p>{matches.length ? matches.map(match => <article className="match" key={match.id}><div><strong>{match.displayName}</strong><p>{match.descriptors}</p><small>Matched: {match.matchedTerms.join(", ") || "—"}</small></div><b>{Math.round(match.score * 100)}%</b></article>) : <p className="subtle">No entry in your address book matched that description. Passerby does not search a global directory.</p>}<p className="fineprint">A likely connection is not proof of identity, permission, or availability.</p></div>}</section></div>
       <section className="panel recognition-panel">
-        <p className="eyebrow">03 / RECOGNIZE YOURSELF</p><h2>Someone has a place for you.</h2>
-        <p className="subtle">If someone has made an entry for you, ask them to share its one-time invitation code. Entering it confirms that the entry represents your account. If both address books contain an entry for the other person, repeat the exchange in reverse to recognize both entries. No public lookup is involved.</p>
-        <form onSubmit={claimInvitation} className="stack">
-          <label>Invitation code<input required minLength={20} maxLength={100} value={claimCode} onChange={e => setClaimCode(e.target.value)} placeholder="Paste the private code you received" /></label>
-          <button className="primary" disabled={busy || claimCode.trim().length < 20}>This person is me</button>
+        <p className="eyebrow">03 / MAKE A CONNECTION</p><h2>Put two address books in touch.</h2>
+        <p className="subtle">Choose someone already in your book and enter the exact calling-card phrase they shared with you. No public directory or search is involved. The recipient must accept before either address book is updated.</p>
+        <form onSubmit={sendConnectionRequest} className="stack">
+          <label>Someone in your address book<select required value={requestPersonId} onChange={e => setRequestPersonId(e.target.value)}><option value="">Choose an entry</option>{people.filter(person => !person.mutuallyRecognized).map(person => <option key={person.id} value={person.id}>{person.displayName}</option>)}</select></label>
+          <label>Their calling-card phrase<input required maxLength={80} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={recipientHandle} onChange={e => setRecipientHandle(e.target.value)} placeholder="The exact phrase they shared" /></label>
+          <button className="primary" disabled={busy || !requestPersonId || !recipientHandle.trim()}>Send connection request</button>
         </form>
-        {claimMessage && <p className="fineprint">{claimMessage}</p>}
+        {hasNewCorrespondence && <p className="fineprint" role="status">New correspondence has arrived. <button type="button" className="quiet-button" onClick={() => setHasNewCorrespondence(false)}>Dismiss</button></p>}
+        {incomingRequests.length > 0 && <div className="results"><p className="eyebrow">REQUESTS RECEIVED</p>{incomingRequests.map(item => <article className="match" key={item.id}><div><strong>{item.senderName}</strong><p>{item.senderDescriptors}</p><small>{item.senderHandle}</small>{item.senderContext && <p>{item.senderContext}</p>}<div className="request-actions"><button className="primary" disabled={busy} onClick={() => respondToRequest(item.id, "accept")}>Accept · recognize each other</button><button className="remove" disabled={busy} onClick={() => respondToRequest(item.id, "decline")}>Decline</button></div></div></article>)}</div>}
+        {outgoingRequests.length > 0 && <div className="results"><p className="eyebrow">REQUESTS SENT</p>{outgoingRequests.map(item => <p className="fineprint" key={item.id}>{item.recipientName} · {item.status}</p>)}</div>}
       </section>
-      <section className="directory"><div className="directory-head"><p className="eyebrow">04 / THE ADDRESS BOOK</p><span>{people.length} IN YOUR BOOK {people.length === 1 ? "RELATIONSHIP" : "RELATIONSHIPS"}</span></div>{people.length ? <div className="people">{people.map(person => <article className="person" key={person.id}><div><h3>{person.displayName}</h3><p>{person.descriptors}</p>{person.context && <small>{person.context}</small>}{person.mutuallyRecognized ? <p className="fineprint">Mutually recognized</p> : <button className="remove" disabled={busy} onClick={() => invitePerson(person.id)}>Prepare private invitation</button>}{activeInvite?.personId === person.id && <div className="invite-code"><p className="fineprint">Share this code with {person.displayName}. It can be used once and expires {new Date(activeInvite.expiresAt).toLocaleString()}.</p><code>{activeInvite.code}</code><button className="remove" onClick={() => navigator.clipboard.writeText(activeInvite.code)}>Copy invitation code</button></div>}</div><button className="remove" onClick={() => removePerson(person.id)}>Remove</button></article>)}</div> : <p className="empty">The book is empty. Begin with someone you already know how to reach.</p>}</section>
+      <section className="directory"><div className="directory-head"><p className="eyebrow">04 / THE ADDRESS BOOK</p><span>{people.length} IN YOUR BOOK {people.length === 1 ? "RELATIONSHIP" : "RELATIONSHIPS"}</span></div>{people.length ? <div className="people">{people.map(person => <article className="person" key={person.id}><div><h3>{person.displayName}</h3><p>{person.descriptors}</p>{person.context && <small>{person.context}</small>}{person.mutuallyRecognized ? <p className="fineprint">Mutually recognized</p> : <p className="fineprint">{outgoingRequests.some(item => item.entryId === person.id && item.status === "pending") ? "Connection request sent" : "Not yet mutually recognized"}</p>}</div><button className="remove" onClick={() => removePerson(person.id)}>Remove</button></article>)}</div> : <p className="empty">The book is empty. Begin with someone you already know how to reach.</p>}</section>
     </section>}
     {error && <div className="error" role="alert">{error}<button onClick={() => setError("")}>×</button></div>}
     <footer><span>PASSERBY / BY PRIVATE INTRODUCTION</span><span>CLASSIFICATION ≠ AUTHORIZATION</span></footer>
