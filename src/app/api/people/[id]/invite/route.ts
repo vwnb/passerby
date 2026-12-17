@@ -26,14 +26,21 @@ export async function POST(_request: Request, context: Context) {
   const code = randomBytes(24).toString("base64url");
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-  await sql`
-    DELETE FROM entry_claim_invitations
-    WHERE entry_id = ${id} AND owner_id = ${user.id} AND claimed_at IS NULL
-  `;
-  await sql`
-    INSERT INTO entry_claim_invitations (entry_id, owner_id, code_hash, expires_at)
-    VALUES (${id}, ${user.id}, ${hashCode(code)}, ${expiresAt.toISOString()})
-  `;
+  try {
+    await sql`
+      DELETE FROM entry_claim_invitations
+      WHERE entry_id = ${id} AND owner_id = ${user.id} AND claimed_at IS NULL
+    `;
+    await sql`
+      INSERT INTO entry_claim_invitations (entry_id, owner_id, code_hash, expires_at)
+      VALUES (${id}, ${user.id}, ${hashCode(code)}, ${expiresAt.toISOString()})
+    `;
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "23505") {
+      return NextResponse.json({ error: "An invitation was just created for this entry. Please try again." }, { status: 409 });
+    }
+    throw error;
+  }
 
   return NextResponse.json({ code, expiresAt: expiresAt.toISOString() }, { status: 201 });
 }
