@@ -47,7 +47,6 @@ export async function POST(request: Request) {
     WHERE e.id = ${entryId} AND e.owner_id = ${user.id}
       AND target.user_id <> ${user.id}
       AND (e.claimed_user_id IS NULL OR e.claimed_user_id = target.user_id)
-      AND (e.claimed_user_id IS NULL OR e.claimed_user_id = target.user_id)
     LIMIT 1
   `;
   if (!rows.length) {
