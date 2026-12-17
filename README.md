@@ -15,7 +15,7 @@ Passerby is not a global people-search engine, public identity registry, or open
 - Local lexical matching against only the signed-in owner's entries.
 - No embedding provider or external API key required.
 
-To recognize an account behind an existing entry, its owner creates a private invitation code (valid for seven days) and shares it out of band. The recipient must sign in and submit the code with the explicit confirmation “This person is me.” Codes are stored as hashes, expire, and can be used once. Creating a new invitation invalidates any older unclaimed invitation for that entry. No calling card, email address, or account directory is exposed through lookup.
+To recognize an account behind an existing entry, its owner creates a private invitation code (valid for seven days) and shares it out of band. The recipient must sign in and submit the code with the explicit confirmation “This person is me.” Codes are stored as hashes, expire, and can be used once. Creating a new invitation invalidates any older unclaimed invitation for that entry. If both accounts have entries for one another, each side can issue and claim an invitation for its own entry so both private books record the recognition. No calling card, email address, or account directory is exposed through lookup.
 
 The matching endpoint is deliberately labelled `local-keyword-baseline`. It is not the planned embedding-based intent classifier or semantic matcher. A match is a suggestion, not authorization or proof of relevance.
 
