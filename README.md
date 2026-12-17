@@ -8,11 +8,12 @@ Passerby is not a global people-search engine, public identity registry, or open
 
 - Email/password accounts with salted scrypt password hashes and opaque, hashed, HTTP-only session tokens.
 - Private per-account directory entries.
-- One account-owned calling card, separate from the address book. It is not publicly discoverable and is not automatically inserted into anyone else's directory.
+- One account-owned calling card, separate from the address book. It is not discoverable unless its owner explicitly opts in; opting in shares its name and descriptive details with signed-in members, but does not add anyone to the owner's address book.
 - Explicit relationship assertion required to add an entry.
 - Mutual recognition through private connection requests: an owner selects an existing entry and enters the exact calling-card phrase shared by the other person. The recipient accepts or declines. Acceptance links the sender's entry to the recipient and creates a reciprocal private entry for the sender.
 - Owner-scoped listing and deletion; every directory query derives its owner from the authenticated server session.
-- Local lexical matching against only the signed-in owner's entries.
+- Local lexical matching against the signed-in owner's entries plus calling cards whose owners explicitly opted into discovery.
+- Introduction requests can be sent directly from discovery without first creating an address-book entry. Acceptance creates reciprocal private entries; declining creates none.
 - No embedding provider or external API key required.
 
 A calling-card phrase is an exact, out-of-band address for a connection request, not a public lookup key. Only the intended account can accept the request. Requests expire after 14 days. Acceptance completes both sides of the handshake; neither person's address book is exposed.
@@ -39,4 +40,4 @@ Postgres RLS is intentionally not enabled in this first Neon HTTP implementation
 
 ## Not implemented yet
 
-No public membership discovery, node registry, endpoint resolution, embedding model, message transport, mailbox, relay, delivery acknowledgement, or federation. The architecture is intended to keep those concerns separate as they are introduced.
+No public membership registry, node registry, endpoint resolution, embedding model, message transport, mailbox, relay, delivery acknowledgement, or federation. Discovery is limited to calling cards explicitly marked discoverable. The architecture is intended to keep those concerns separate as they are introduced.
