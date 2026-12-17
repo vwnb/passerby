@@ -14,7 +14,11 @@ export async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   const people = await sql`
-    SELECT id, display_name AS "displayName", descriptors, context, (claimed_user_id IS NOT NULL) AS "mutuallyRecognized", claimed_at AS "recognizedAt", relationship_asserted_at AS "relationshipAssertedAt", created_at AS "createdAt"
+    SELECT id, display_name AS "displayName", descriptors, context, EXISTS (
+      SELECT 1 FROM directory_entries reverse
+      WHERE reverse.owner_id = directory_entries.claimed_user_id
+        AND reverse.claimed_user_id = directory_entries.owner_id
+    ) AS "mutuallyRecognized", claimed_at AS "recognizedAt", relationship_asserted_at AS "relationshipAssertedAt", created_at AS "createdAt"
     FROM directory_entries WHERE owner_id = ${user.id} ORDER BY created_at DESC
   `;
   return NextResponse.json({ people });
