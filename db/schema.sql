@@ -32,7 +32,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS directory_entries_owner_claimed_user_idx
 
 CREATE TABLE IF NOT EXISTS connection_requests (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  entry_id UUID NOT NULL REFERENCES directory_entries(id) ON DELETE CASCADE,
+  entry_id UUID REFERENCES directory_entries(id) ON DELETE CASCADE,
   sender_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   recipient_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined', 'cancelled')),
@@ -56,9 +56,14 @@ CREATE TABLE IF NOT EXISTS calling_cards (
   display_name TEXT NOT NULL,
   descriptors TEXT NOT NULL,
   context TEXT NOT NULL DEFAULT '',
+  discoverable BOOLEAN NOT NULL DEFAULT FALSE,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- Tenant isolation is enforced in every API query using the verified session owner.
 -- Do not enable RLS until the DB adapter can set a transaction-local app.user_id
 -- on the same connection as each query (Neon HTTP queries are stateless).
+
+CREATE UNIQUE INDEX IF NOT EXISTS connection_requests_one_direct_pending_idx
+  ON connection_requests(sender_id, recipient_id)
+  WHERE entry_id IS NULL AND status = 'pending';
