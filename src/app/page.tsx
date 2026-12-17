@@ -3,8 +3,8 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 
 type Person = { id: string; displayName: string; descriptors: string; context: string; mutuallyRecognized: boolean; recognizedName?: string | null; recognizedAt?: string | null };
-type Match = { id: string; displayName: string; descriptors: string; score: number; matchedTerms: string[] };
-type CallingCard = { handle: string; displayName: string; descriptors: string; context: string };
+type Match = { id: string; displayName: string; descriptors: string; score: number; matchedTerms: string[]; source: "address-book" | "discovery"; handle?: string };
+type CallingCard = { handle: string; displayName: string; descriptors: string; context: string; discoverable: boolean };
 type ConnectionRequest = { id: string; entryId: string; status: string; createdAt: string; senderHandle?: string; senderName?: string; senderDescriptors?: string; senderContext?: string; recipientHandle?: string; recipientName?: string };
 
 const identityPhrases = [
@@ -63,6 +63,7 @@ export default function Home() {
   const [cardName, setCardName] = useState("");
   const [cardDescriptors, setCardDescriptors] = useState("");
   const [cardContext, setCardContext] = useState("");
+  const [cardDiscoverable, setCardDiscoverable] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -125,6 +126,7 @@ export default function Home() {
         setCardName(data.card.displayName);
         setCardDescriptors(data.card.descriptors);
         setCardContext(data.card.context || "");
+        setCardDiscoverable(Boolean(data.card.discoverable));
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load calling card.");
@@ -210,7 +212,7 @@ export default function Home() {
   async function saveCallingCard(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError("");
     try {
-      const data = await api("/api/card", { method: "PUT", body: JSON.stringify({ handle: identity, displayName: cardName, descriptors: cardDescriptors, context: cardContext }) });
+      const data = await api("/api/card", { method: "PUT", body: JSON.stringify({ handle: identity, displayName: cardName, descriptors: cardDescriptors, context: cardContext, discoverable: cardDiscoverable }) });
       setCallingCard(data.card);
       setIdentity(data.card.handle);
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save calling card."); }
@@ -230,6 +232,15 @@ export default function Home() {
     event.preventDefault(); setBusy(true); setError(""); setMatches(null);
     try { const data = await api("/api/route", { method: "POST", body: JSON.stringify({ request }) }); setMatches(data.matches); }
     catch (e) { setError(e instanceof Error ? e.message : "Matching failed."); }
+    finally { setBusy(false); }
+  }
+
+  async function sendDiscoveredRequest(handle: string) {
+    setBusy(true); setError("");
+    try {
+      await api("/api/connections/requests", { method: "POST", body: JSON.stringify({ recipientHandle: handle }) });
+      await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not request an introduction."); }
     finally { setBusy(false); }
   }
 
@@ -288,12 +299,13 @@ export default function Home() {
           <label>Your name<input required maxLength={120} value={cardName} onChange={e => setCardName(e.target.value)} placeholder="How people know you" /></label>
           <label>How you may be found<input required maxLength={1000} value={cardDescriptors} onChange={e => setCardDescriptors(e.target.value)} placeholder="Work, organisation, interests, or useful details" /></label>
           <label>A note <span className="optional">OPTIONAL</span><textarea maxLength={1000} value={cardContext} onChange={e => setCardContext(e.target.value)} placeholder="Additional context you choose to share" /></label>
+          <label className="check"><input type="checkbox" checked={cardDiscoverable} onChange={e => setCardDiscoverable(e.target.checked)} /> Let people find this calling card when they look for an introduction. This shares the name and details above with signed-in Passerby members. It does not add anyone to my address book.</label>
           <button className="primary" disabled={busy}>Save my calling card</button>
         </form>
         {callingCard && <p className="fineprint">Saved to this account. It is not automatically added to anyone else's book.</p>}
       </section>
       <div className="columns"><section className="panel"><p className="eyebrow">01 / MAKE AN ENTRY</p><h2>Someone worth keeping in touch with.</h2><p className="subtle">An entry records that you already have a legitimate line of communication with this person. It does not verify identity, grant consent, or confer authority.</p><form onSubmit={addPerson} className="stack"><label>Name as you know them<input required maxLength={120} value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="A familiar name or introduction"/></label><label>How they may be found<input required maxLength={1000} value={descriptors} onChange={e => setDescriptors(e.target.value)} placeholder="Work, organisation, interests, or other useful details"/></label><label>A note for your own reference <span className="optional">OPTIONAL</span><textarea maxLength={1000} value={context} onChange={e => setContext(e.target.value)} placeholder="Anything that may help distinguish them"/></label><label className="check"><input type="checkbox" checked={asserted} onChange={e => setAsserted(e.target.checked)}/> I have a legitimate communication relationship with this person.</label><button className="primary" disabled={busy || !asserted}>Enter in the address book</button></form></section>
-      <section className="panel"><p className="eyebrow">02 / FIND AN INTRODUCTION</p><h2>Who are you hoping to reach?</h2><p className="subtle">Tell us who you have in mind. This searches only your own address book using local keyword matching. It does not search for your own calling card or discover people outside your book.</p><form onSubmit={findPerson} className="stack"><label>Who are you hoping to find?<textarea required minLength={3} maxLength={2000} value={request} onChange={e => setRequest(e.target.value)} placeholder="Someone working on industrial robot safety, ideally with experience in…"/></label><button className="secondary" disabled={busy}>Look through the book <span>↗</span></button></form>{matches && <div className="results"><p className="eyebrow">POSSIBLE CONNECTIONS · LOCAL KEYWORD MATCHING</p>{matches.length ? matches.map(match => <article className="match" key={match.id}><div><strong>{match.displayName}</strong><p>{match.descriptors}</p><small>Matched: {match.matchedTerms.join(", ") || "—"}</small></div><b>{Math.round(match.score * 100)}%</b></article>) : <p className="subtle">No entry in your address book matched that description. Passerby does not search a global directory.</p>}<p className="fineprint">A likely connection is not proof of identity, permission, or availability.</p></div>}</section></div>
+      <section className="panel"><p className="eyebrow">02 / FIND AN INTRODUCTION</p><h2>Who are you hoping to reach?</h2><p className="subtle">Look through your own address book and discover people who have chosen to make their calling cards findable. Finding someone does not add them to your book or establish a relationship.</p><form onSubmit={findPerson} className="stack"><label>Who are you hoping to find?<textarea required minLength={3} maxLength={2000} value={request} onChange={e => setRequest(e.target.value)} placeholder="Someone working on industrial robot safety, ideally with experience in…"/></label><button className="secondary" disabled={busy}>Look through the book <span>↗</span></button></form>{matches && <div className="results"><p className="eyebrow">POSSIBLE INTRODUCTIONS · LOCAL KEYWORD MATCHING</p>{matches.length ? matches.map(match => <article className="match" key={`${match.source}-${match.id}`}><div><strong>{match.displayName}</strong><p>{match.descriptors}</p><small>{match.source === "discovery" ? "Discoverable calling card" : "Already in your address book"} · Matched: {match.matchedTerms.join(", ") || "—"}</small>{match.source === "discovery" && match.handle && <button className="primary discovery-action" disabled={busy} onClick={() => sendDiscoveredRequest(match.handle!)}>Request an introduction</button>}</div><b>{Math.round(match.score * 100)}%</b></article>) : <p className="subtle">No matching address-book entries or discoverable calling cards were found.</p>}<p className="fineprint">A likely connection is not proof of identity, permission, or availability. A request only creates address-book entries if the recipient accepts.</p></div>}</section></div>
       <section className="panel recognition-panel">
         <p className="eyebrow">03 / MAKE A CONNECTION</p><h2>Put two address books in touch.</h2>
         <p className="subtle">Choose someone already in your book and enter the exact calling-card phrase they shared with you. No public directory or search is involved. The recipient must accept before either address book is updated.</p>
