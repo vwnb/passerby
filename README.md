@@ -1,65 +1,36 @@
 # Passerby
 
-A decentralized reachability directory built around explicit, private communication relationships.
+A private reachability directory built around explicit communication relationships.
 
-Passerby helps people route requests toward others with whom they have a legitimate communication relationship. It is not a global people-search engine, public identity registry, or open routing table.
+Passerby is not a global people-search engine, public identity registry, or open routing table. A directory grows only when its owner makes the assertion: **“this person is mine.”** That assertion records a legitimate communication relationship; it does not prove identity, grant consent, or authorize anyone to act on another person's behalf.
 
-## Core principle
+## Current MVP
 
-A directory membership begins with an owner's assertion:
+- Email/password accounts with salted scrypt password hashes and opaque, hashed, HTTP-only session tokens.
+- Private per-account directory entries.
+- Explicit relationship assertion required to add an entry.
+- Owner-scoped listing and deletion; every directory query derives its owner from the authenticated server session.
+- Local lexical matching against only the signed-in owner's entries.
+- No embedding provider or external API key required.
 
-> This person is mine.
+The matching endpoint is deliberately labelled `local-keyword-baseline`. It is not the planned embedding-based intent classifier or semantic matcher. A match is a suggestion, not authorization or proof of relevance.
 
-"Mine" means someone with whom I have a legitimate communication relationship. It does not mean ownership of that person, control over their identity, proof of identity, consent to receive a particular message, or authority to act on their behalf.
+## Deploy on Vercel
 
-Directories are private and grow through legitimate use. Joining Passerby does not automatically make a participant globally discoverable.
+1. Create a Neon Postgres database.
+2. Run [db/schema.sql](db/schema.sql) against it.
+3. Import this repository into Vercel.
+4. Set `DATABASE_URL` to the Neon connection string (use the pooled connection string for serverless deployment).
+5. Deploy.
 
-## Architecture
+The app fails closed if `DATABASE_URL` is missing. No seed data or external model key is required.
 
-1. **Descriptive identity** — human-readable identity initially based on a few randomly generated descriptive words.
-2. **Private directory** — relationship assertions maintained by each owner.
-3. **Intent classification** — an embedding model classifies what a sender needs.
-4. **Person matching** — a separate semantic matching step ranks existing directory entries.
-5. **Node discovery** — resolves whether a recipient has a reachable node or endpoint.
-6. **Delivery coordination** — bounded delivery attempts with configurable deadlines.
-7. **Mailbox and relay fallback** — persistent storage and forwarding when recipients are offline.
-8. **Human acknowledgement** — acknowledgement by the intended recipient, distinct from delivery.
+## Security boundary
 
-Classification is not authorization. Matching does not create relationships. A relay does not become the recipient.
+The server derives account identity from a random session token stored as a SHA-256 hash in the database. Directory API operations never accept an owner ID from the browser. Queries scope reads, inserts, and deletes to the authenticated user. Passwords use Node's scrypt KDF.
 
-## Reachability
+Postgres RLS is intentionally not enabled in this first Neon HTTP implementation: setting a session variable in a separate stateless HTTP query would not protect the following query. Add RLS only alongside a transaction-capable adapter that sets a transaction-local tenant ID on the same connection. Application-level tenant scoping remains mandatory.
 
-A dead node should not be a dead end.
+## Not implemented yet
 
-When a recipient is unavailable, Passerby should preserve the message in a persistent mailbox or use an available intermediary.
-
-Delivery states must distinguish:
-
-- Endpoint reachable
-- Delivery pending
-- Stored for later delivery
-- Delivered to endpoint
-- Acknowledged by intended human
-- Expired or failed
-
-Retries must be bounded. Messages must have explicit expiry. Intermediaries cannot acknowledge on behalf of recipients.
-
-## Trust boundaries
-
-Passerby separates five questions:
-
-- **Relationship:** Has an owner asserted a legitimate communication relationship?
-- **Identity:** Is a node associated with its claimed identity?
-- **Authorization:** Is this sender permitted to make this request?
-- **Reachability:** Can the recipient or an authorized intermediary be reached?
-- **Acknowledgement:** Has the intended human acknowledged the message?
-
-A positive answer to one does not imply a positive answer to another.
-
-## Development status
-
-This repository is the starting point for implementation. The architecture describes the intended system, not a claim that every component is already operational.
-
-## Name
-
-**Passerby** — a person encountered along a route; someone who may help you reach the next person.
+No public membership discovery, node registry, endpoint resolution, embedding model, message transport, mailbox, relay, delivery acknowledgement, or federation. The architecture is intended to keep those concerns separate as they are introduced.
