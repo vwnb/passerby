@@ -6,7 +6,7 @@ import { sql } from "@/lib/db";
 const schema = z.object({ request: z.string().trim().min(3).max(2000) });
 
 function terms(value: string) {
-  return new Set(value.toLowerCase().normalize("NFKD").replace(/[^\\p{L}\\p{N}\\s]/gu, " ").split(/\\s+/).filter((word) => word.length > 2));
+  return new Set(value.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((word) => word.length > 2));
 }
 
 export async function POST(request: Request) {
