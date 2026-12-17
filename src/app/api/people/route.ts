@@ -18,8 +18,16 @@ export async function GET() {
       SELECT 1 FROM directory_entries reverse
       WHERE reverse.owner_id = directory_entries.claimed_user_id
         AND reverse.claimed_user_id = directory_entries.owner_id
-    ) AS "mutuallyRecognized", claimed_at AS "recognizedAt", relationship_asserted_at AS "relationshipAssertedAt", created_at AS "createdAt"
-    FROM directory_entries WHERE owner_id = ${user.id} ORDER BY created_at DESC
+    ) AS "mutuallyRecognized",
+    CASE WHEN EXISTS (
+      SELECT 1 FROM directory_entries reverse
+      WHERE reverse.owner_id = directory_entries.claimed_user_id
+        AND reverse.claimed_user_id = directory_entries.owner_id
+    ) THEN recognized_card.display_name ELSE NULL END AS "recognizedName",
+    claimed_at AS "recognizedAt", relationship_asserted_at AS "relationshipAssertedAt", created_at AS "createdAt"
+    FROM directory_entries
+    LEFT JOIN calling_cards recognized_card ON recognized_card.user_id = directory_entries.claimed_user_id
+    WHERE owner_id = ${user.id} ORDER BY created_at DESC
   `;
   return NextResponse.json({ people });
 }
