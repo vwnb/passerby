@@ -26,6 +26,15 @@ CREATE TABLE IF NOT EXISTS directory_entries (
 );
 CREATE INDEX IF NOT EXISTS directory_entries_owner_created_idx ON directory_entries(owner_id, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS calling_cards (
+  user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  handle TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  descriptors TEXT NOT NULL,
+  context TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Tenant isolation is enforced in every API query using the verified session owner.
 -- Do not enable RLS until the DB adapter can set a transaction-local app.user_id
 -- on the same connection as each query (Neon HTTP queries are stateless).

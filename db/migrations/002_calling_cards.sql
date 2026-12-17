@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS calling_cards (
+  user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  handle TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  descriptors TEXT NOT NULL,
+  context TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
