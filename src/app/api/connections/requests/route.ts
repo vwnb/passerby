@@ -47,14 +47,25 @@ export async function POST(request: Request) {
     WHERE e.id = ${entryId} AND e.owner_id = ${user.id}
       AND target.user_id <> ${user.id}
       AND (e.claimed_user_id IS NULL OR e.claimed_user_id = target.user_id)
-      AND NOT EXISTS (
-        SELECT 1 FROM directory_entries reverse
-        WHERE reverse.owner_id = target.user_id AND reverse.claimed_user_id = ${user.id}
-      )
+      AND (e.claimed_user_id IS NULL OR e.claimed_user_id = target.user_id)
     LIMIT 1
   `;
   if (!rows.length) {
-    return NextResponse.json({ error: "No matching calling card was found, the entry cannot be connected to that account, or the relationship already exists." }, { status: 404 });
+    return NextResponse.json({ error: "No matching calling card was found, you need to save your own calling card first, or the entry is already linked to another account." }, { status: 404 });
+  }
+
+  const reverse = await sql`
+    SELECT id FROM directory_entries
+    WHERE owner_id = ${rows[0].recipientId} AND claimed_user_id = ${user.id}
+    LIMIT 1
+  `;
+  if (reverse.length) {
+    await sql`
+      UPDATE directory_entries SET claimed_user_id = ${rows[0].recipientId}, claimed_at = COALESCE(claimed_at, NOW())
+      WHERE id = ${entryId} AND owner_id = ${user.id}
+        AND (claimed_user_id IS NULL OR claimed_user_id = ${rows[0].recipientId})
+    `;
+    return NextResponse.json({ ok: true, alreadyConnected: true, message: "Both address books already contain a recognized entry for one another." });
   }
 
   try {
