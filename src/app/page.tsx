@@ -5,10 +5,51 @@ import { FormEvent, useEffect, useState } from "react";
 type Person = { id: string; displayName: string; descriptors: string; context: string };
 type Match = { id: string; displayName: string; descriptors: string; score: number; matchedTerms: string[] };
 
-const words = ["amber", "quiet", "copper", "patient", "north", "willow", "bright", "silver", "steady", "moss", "blue", "curious", "cedar", "swift", "open", "harbor", "gentle", "fox", "clear", "winter"];
+const identityPhrases = [
+  "remember-me-again",
+  "somewhere-still-nearby",
+  "together-as-usual",
+  "come-find-me",
+  "stay-a-little",
+  "meet-me-later",
+  "you-know-where",
+  "save-me-a-seat",
+  "tell-me-again",
+  "dont-be-a-stranger",
+  "see-you-soon",
+  "come-over-sometime",
+  "just-between-us",
+  "thought-of-you",
+  "one-more-minute",
+  "leave-the-light-on",
+  "keep-me-posted",
+  "maybe-next-time",
+  "same-place-again",
+  "shall-we-again",
+  "if-youre-around",
+  "whenever-you-like",
+  "wish-you-were-here",
+  "you-and-me",
+  "until-next-time",
+  "back-before-long",
+  "meet-me-halfway",
+  "call-me-sometime",
+  "where-were-we",
+  "as-if-no-time",
+  "pick-up-wherever",
+  "just-around-here",
+  "not-so-far",
+  "you-remember-that",
+  "like-old-times",
+  "stay-for-tea",
+  "one-of-these-days",
+  "i-know-a-place",
+  "when-youre-free",
+  "dont-forget-me",
+];
+
 function suggestIdentity() {
-  const shuffled = [...words].sort(() => Math.random() - 0.5);
-  return shuffled.slice(0, 3).join("-");
+  return identityPhrases[Math.floor(Math.random() * identityPhrases.length)];
 }
 
 export default function Home() {
