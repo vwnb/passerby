@@ -266,6 +266,8 @@ export default function Home() {
     clearCallingCardDraft();
     setIncomingRequests([]);
     setOutgoingRequests([]);
+    requestSnapshot.current = null;
+    setHasNewCorrespondence(false);
     setRequestPersonId("");
     setRecipientHandle("");
     setRequest("");
