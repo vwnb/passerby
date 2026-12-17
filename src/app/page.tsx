@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 
 type Person = { id: string; displayName: string; descriptors: string; context: string; mutuallyRecognized: boolean; recognizedAt?: string | null };
 type Match = { id: string; displayName: string; descriptors: string; score: number; matchedTerms: string[] };
@@ -75,6 +75,8 @@ export default function Home() {
   const [mode, setMode] = useState<"login" | "register">("register");
   const [incomingRequests, setIncomingRequests] = useState<ConnectionRequest[]>([]);
   const [outgoingRequests, setOutgoingRequests] = useState<ConnectionRequest[]>([]);
+  const [hasNewCorrespondence, setHasNewCorrespondence] = useState(false);
+  const requestSnapshot = useRef<string | null>(null);
   const [requestPersonId, setRequestPersonId] = useState("");
   const [recipientHandle, setRecipientHandle] = useState("");
 
@@ -88,6 +90,7 @@ export default function Home() {
   async function loadConnectionRequests() {
     try {
       const data = await api("/api/connections/requests");
+      requestSnapshot.current = JSON.stringify({ incoming: data.incoming.map((item: ConnectionRequest) => [item.id, item.status]), outgoing: data.outgoing.map((item: ConnectionRequest) => [item.id, item.status]) });
       setIncomingRequests(data.incoming);
       setOutgoingRequests(data.outgoing);
     } catch (e) {
@@ -140,6 +143,60 @@ export default function Home() {
       }
     }).catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    let inFlight = false;
+
+    async function pollConnectionRequests() {
+      if (!active || document.visibilityState !== "visible" || inFlight) return;
+      inFlight = true;
+      try {
+        const data = await api("/api/connections/requests");
+        if (!active) return;
+        const previous = requestSnapshot.current;
+        const next = JSON.stringify({
+          incoming: data.incoming.map((item: ConnectionRequest) => [item.id, item.status]),
+          outgoing: data.outgoing.map((item: ConnectionRequest) => [item.id, item.status]),
+        });
+
+        if (previous !== null && previous !== next) {
+          const knownPending = new Set(
+            (JSON.parse(previous).incoming as [string, string][])
+              .filter(([, status]) => status === "pending")
+              .map(([id]) => id),
+          );
+          if (data.incoming.some((item: ConnectionRequest) => item.status === "pending" && !knownPending.has(item.id))) {
+            setHasNewCorrespondence(true);
+          }
+        }
+
+        if (previous !== next) {
+          requestSnapshot.current = next;
+          setIncomingRequests(data.incoming);
+          setOutgoingRequests(data.outgoing);
+        }
+      } catch {
+        // A transient polling failure should not interrupt the correspondence UI.
+      } finally {
+        inFlight = false;
+      }
+    }
+
+    void pollConnectionRequests();
+    const interval = window.setInterval(pollConnectionRequests, 3000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") void pollConnectionRequests();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [user]);
 
   async function authenticate(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError("");
@@ -243,6 +300,7 @@ export default function Home() {
           <label>Their calling-card phrase<input required maxLength={80} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={recipientHandle} onChange={e => setRecipientHandle(e.target.value)} placeholder="The exact phrase they shared" /></label>
           <button className="primary" disabled={busy || !requestPersonId || !recipientHandle.trim()}>Send connection request</button>
         </form>
+        {hasNewCorrespondence && <p className="fineprint" role="status">New correspondence has arrived. <button type="button" className="quiet-button" onClick={() => setHasNewCorrespondence(false)}>Dismiss</button></p>}
         {incomingRequests.length > 0 && <div className="results"><p className="eyebrow">REQUESTS RECEIVED</p>{incomingRequests.map(item => <article className="match" key={item.id}><div><strong>{item.senderName}</strong><p>{item.senderDescriptors}</p><small>{item.senderHandle}</small>{item.senderContext && <p>{item.senderContext}</p>}<div className="request-actions"><button className="primary" disabled={busy} onClick={() => respondToRequest(item.id, "accept")}>Accept · recognize each other</button><button className="remove" disabled={busy} onClick={() => respondToRequest(item.id, "decline")}>Decline</button></div></div></article>)}</div>}
         {outgoingRequests.length > 0 && <div className="results"><p className="eyebrow">REQUESTS SENT</p>{outgoingRequests.map(item => <p className="fineprint" key={item.id}>{item.recipientName} · {item.status}</p>)}</div>}
       </section>
