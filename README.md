@@ -30,7 +30,7 @@ The matching endpoint is deliberately labelled `local-keyword-baseline`. It is n
 
 The app fails closed if `DATABASE_URL` is missing. No seed data or external model key is required.
 
-For an existing database, run [db/migrations/002_calling_cards.sql](db/migrations/002_calling_cards.sql) and [db/migrations/004_connection_requests.sql](db/migrations/004_connection_requests.sql) once before deploying. Migration 004 also adds the recognition columns if migration 003 was never run, and removes the obsolete invitation-code table. New databases get the current schema from `db/schema.sql`.
+For an existing database, run [db/migrations/002_calling_cards.sql](db/migrations/002_calling_cards.sql), [db/migrations/004_connection_requests.sql](db/migrations/004_connection_requests.sql), and [db/migrations/005_discoverable_introductions.sql](db/migrations/005_discoverable_introductions.sql) once before deploying. Migration 004 also adds the recognition columns if migration 003 was never run, and removes the obsolete invitation-code table. New databases get the current schema from `db/schema.sql`.
 
 ## Security boundary
 
