@@ -8,6 +8,7 @@ Passerby is not a global people-search engine, public identity registry, or open
 
 - Email/password accounts with salted scrypt password hashes and opaque, hashed, HTTP-only session tokens.
 - Private per-account directory entries.
+- One account-owned calling card, separate from the address book. It is not publicly discoverable and is not automatically inserted into anyone else's directory.
 - Explicit relationship assertion required to add an entry.
 - Owner-scoped listing and deletion; every directory query derives its owner from the authenticated server session.
 - Local lexical matching against only the signed-in owner's entries.
@@ -24,6 +25,8 @@ The matching endpoint is deliberately labelled `local-keyword-baseline`. It is n
 5. Deploy.
 
 The app fails closed if `DATABASE_URL` is missing. No seed data or external model key is required.
+
+For an existing database, run [db/migrations/002_calling_cards.sql](db/migrations/002_calling_cards.sql) once before deploying the calling-card UI. New databases get the table from `db/schema.sql`.
 
 ## Security boundary
 
