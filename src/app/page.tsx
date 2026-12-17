@@ -92,7 +92,16 @@ export default function Home() {
     }
   }
 
+  function clearCallingCardDraft() {
+    setCallingCard(null);
+    setIdentity(suggestIdentity());
+    setCardName("");
+    setCardDescriptors("");
+    setCardContext("");
+  }
+
   async function loadCallingCard() {
+    clearCallingCardDraft();
     try {
       const data = await api("/api/card");
       setCallingCard(data.card);
@@ -182,7 +191,14 @@ export default function Home() {
 
   async function logout() {
     await api("/api/auth/logout", { method: "POST" });
-    setUser(null); setPeople([]); setMatches(null);
+    setUser(null);
+    setPeople([]);
+    setMatches(null);
+    clearCallingCardDraft();
+    setActiveInvite(null);
+    setClaimCode("");
+    setClaimMessage("");
+    setRequest("");
   }
 
   return <main className="shell">
