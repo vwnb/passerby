@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 
-type Person = { id: string; displayName: string; descriptors: string; context: string };
+type Person = { id: string; displayName: string; descriptors: string; context: string; mutuallyRecognized: boolean; recognizedAt?: string | null };
 type Match = { id: string; displayName: string; descriptors: string; score: number; matchedTerms: string[] };
 type CallingCard = { handle: string; displayName: string; descriptors: string; context: string };
 
@@ -72,6 +72,9 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [mode, setMode] = useState<"login" | "register">("register");
+  const [activeInvite, setActiveInvite] = useState<{ personId: string; code: string; expiresAt: string } | null>(null);
+  const [claimCode, setClaimCode] = useState("");
+  const [claimMessage, setClaimMessage] = useState("");
 
   async function api(url: string, options?: RequestInit) {
     const response = await fetch(url, { ...options, headers: { "Content-Type": "application/json", ...options?.headers } });
@@ -151,6 +154,26 @@ export default function Home() {
     finally { setBusy(false); }
   }
 
+  async function invitePerson(id: string) {
+    setBusy(true); setError(""); setActiveInvite(null);
+    try {
+      const data = await api(`/api/people/${id}/invite`, { method: "POST" });
+      setActiveInvite({ personId: id, code: data.code, expiresAt: data.expiresAt });
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not create invitation."); }
+    finally { setBusy(false); }
+  }
+
+  async function claimInvitation(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError(""); setClaimMessage("");
+    try {
+      const data = await api("/api/claims", { method: "POST", body: JSON.stringify({ code: claimCode }) });
+      setClaimCode("");
+      setClaimMessage(data.message);
+      await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not claim invitation."); }
+    finally { setBusy(false); }
+  }
+
   async function removePerson(id: string) {
     if (!confirm("Remove this relationship from your directory?")) return;
     try { await api(`/api/people/${id}`, { method: "DELETE" }); await refresh(); }
@@ -183,7 +206,16 @@ export default function Home() {
       </section>
       <div className="columns"><section className="panel"><p className="eyebrow">01 / MAKE AN ENTRY</p><h2>Someone worth keeping in touch with.</h2><p className="subtle">An entry records that you already have a legitimate line of communication with this person. It does not verify identity, grant consent, or confer authority.</p><form onSubmit={addPerson} className="stack"><label>Name as you know them<input required maxLength={120} value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="A familiar name or introduction"/></label><label>How they may be found<input required maxLength={1000} value={descriptors} onChange={e => setDescriptors(e.target.value)} placeholder="Work, organisation, interests, or other useful details"/></label><label>A note for your own reference <span className="optional">OPTIONAL</span><textarea maxLength={1000} value={context} onChange={e => setContext(e.target.value)} placeholder="Anything that may help distinguish them"/></label><label className="check"><input type="checkbox" checked={asserted} onChange={e => setAsserted(e.target.checked)}/> I have a legitimate communication relationship with this person.</label><button className="primary" disabled={busy || !asserted}>Enter in the address book</button></form></section>
       <section className="panel"><p className="eyebrow">02 / FIND AN INTRODUCTION</p><h2>Who are you hoping to reach?</h2><p className="subtle">Tell us who you have in mind. This searches only your own address book using local keyword matching. It does not search for your own calling card or discover people outside your book.</p><form onSubmit={findPerson} className="stack"><label>Who are you hoping to find?<textarea required minLength={3} maxLength={2000} value={request} onChange={e => setRequest(e.target.value)} placeholder="Someone working on industrial robot safety, ideally with experience in…"/></label><button className="secondary" disabled={busy}>Look through the book <span>↗</span></button></form>{matches && <div className="results"><p className="eyebrow">POSSIBLE CONNECTIONS · LOCAL KEYWORD MATCHING</p>{matches.length ? matches.map(match => <article className="match" key={match.id}><div><strong>{match.displayName}</strong><p>{match.descriptors}</p><small>Matched: {match.matchedTerms.join(", ") || "—"}</small></div><b>{Math.round(match.score * 100)}%</b></article>) : <p className="subtle">No entry in your address book matched that description. Passerby does not search a global directory.</p>}<p className="fineprint">A likely connection is not proof of identity, permission, or availability.</p></div>}</section></div>
-      <section className="directory"><div className="directory-head"><p className="eyebrow">03 / THE ADDRESS BOOK</p><span>{people.length} IN YOUR BOOK {people.length === 1 ? "RELATIONSHIP" : "RELATIONSHIPS"}</span></div>{people.length ? <div className="people">{people.map(person => <article className="person" key={person.id}><div><h3>{person.displayName}</h3><p>{person.descriptors}</p>{person.context && <small>{person.context}</small>}</div><button className="remove" onClick={() => removePerson(person.id)}>Remove</button></article>)}</div> : <p className="empty">The book is empty. Begin with someone you already know how to reach.</p>}</section>
+      <section className="panel recognition-panel">
+        <p className="eyebrow">03 / RECOGNIZE YOURSELF</p><h2>Someone has a place for you.</h2>
+        <p className="subtle">If someone has made an entry for you, ask them to share its one-time invitation code. Entering it confirms that the entry represents your account. No public lookup is involved.</p>
+        <form onSubmit={claimInvitation} className="stack">
+          <label>Invitation code<input required minLength={20} maxLength={100} value={claimCode} onChange={e => setClaimCode(e.target.value)} placeholder="Paste the private code you received" /></label>
+          <button className="primary" disabled={busy || claimCode.trim().length < 20}>This person is me</button>
+        </form>
+        {claimMessage && <p className="fineprint">{claimMessage}</p>}
+      </section>
+      <section className="directory"><div className="directory-head"><p className="eyebrow">04 / THE ADDRESS BOOK</p><span>{people.length} IN YOUR BOOK {people.length === 1 ? "RELATIONSHIP" : "RELATIONSHIPS"}</span></div>{people.length ? <div className="people">{people.map(person => <article className="person" key={person.id}><div><h3>{person.displayName}</h3><p>{person.descriptors}</p>{person.context && <small>{person.context}</small>}{person.mutuallyRecognized ? <p className="fineprint">Mutually recognized</p> : <button className="remove" disabled={busy} onClick={() => invitePerson(person.id)}>Prepare private invitation</button>}{activeInvite?.personId === person.id && <div className="invite-code"><p className="fineprint">Share this code with {person.displayName}. It can be used once and expires {new Date(activeInvite.expiresAt).toLocaleString()}.</p><code>{activeInvite.code}</code><button className="remove" onClick={() => navigator.clipboard.writeText(activeInvite.code)}>Copy invitation code</button></div>}</div><button className="remove" onClick={() => removePerson(person.id)}>Remove</button></article>)}</div> : <p className="empty">The book is empty. Begin with someone you already know how to reach.</p>}</section>
     </section>}
     {error && <div className="error" role="alert">{error}<button onClick={() => setError("")}>×</button></div>}
     <footer><span>PASSERBY / BY PRIVATE INTRODUCTION</span><span>CLASSIFICATION ≠ AUTHORIZATION</span></footer>
