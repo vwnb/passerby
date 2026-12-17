@@ -1,3 +1,12 @@
+ALTER TABLE directory_entries
+  ADD COLUMN IF NOT EXISTS claimed_user_id UUID REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE directory_entries
+  ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ;
+
+CREATE UNIQUE INDEX IF NOT EXISTS directory_entries_owner_claimed_user_idx
+  ON directory_entries(owner_id, claimed_user_id)
+  WHERE claimed_user_id IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS connection_requests (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   entry_id UUID NOT NULL REFERENCES directory_entries(id) ON DELETE CASCADE,
