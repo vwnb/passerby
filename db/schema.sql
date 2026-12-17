@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS entry_claim_invitations (
 );
 CREATE INDEX IF NOT EXISTS entry_claim_invitations_entry_idx
   ON entry_claim_invitations(entry_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS entry_claim_invitations_one_pending_per_entry_idx
+  ON entry_claim_invitations(entry_id) WHERE claimed_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS calling_cards (
   user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
