@@ -14,20 +14,20 @@ export async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   const people = await sql`
-    SELECT id, display_name AS "displayName", descriptors, context, EXISTS (
+    SELECT entry.id, entry.display_name AS "displayName", entry.descriptors, entry.context, EXISTS (
       SELECT 1 FROM directory_entries reverse
-      WHERE reverse.owner_id = directory_entries.claimed_user_id
-        AND reverse.claimed_user_id = directory_entries.owner_id
+      WHERE reverse.owner_id = entry.claimed_user_id
+        AND reverse.claimed_user_id = entry.owner_id
     ) AS "mutuallyRecognized",
     CASE WHEN EXISTS (
       SELECT 1 FROM directory_entries reverse
-      WHERE reverse.owner_id = directory_entries.claimed_user_id
-        AND reverse.claimed_user_id = directory_entries.owner_id
+      WHERE reverse.owner_id = entry.claimed_user_id
+        AND reverse.claimed_user_id = entry.owner_id
     ) THEN recognized_card.display_name ELSE NULL END AS "recognizedName",
-    claimed_at AS "recognizedAt", relationship_asserted_at AS "relationshipAssertedAt", created_at AS "createdAt"
-    FROM directory_entries
-    LEFT JOIN calling_cards recognized_card ON recognized_card.user_id = directory_entries.claimed_user_id
-    WHERE owner_id = ${user.id} ORDER BY created_at DESC
+    entry.claimed_at AS "recognizedAt", entry.relationship_asserted_at AS "relationshipAssertedAt", entry.created_at AS "createdAt"
+    FROM directory_entries entry
+    LEFT JOIN calling_cards recognized_card ON recognized_card.user_id = entry.claimed_user_id
+    WHERE entry.owner_id = ${user.id} ORDER BY entry.created_at DESC
   `;
   return NextResponse.json({ people });
 }
